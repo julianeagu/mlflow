@@ -98,6 +98,7 @@ from mlflow.genai.scorers.scorer_utils import (
 from mlflow.genai.utils.trace_utils import (
     extract_available_tools_from_trace,
     extract_generation_context,
+    extract_llm_response_from_trace,
     extract_request_from_trace,
     extract_response_from_trace,
     extract_retrieval_context_from_trace,
@@ -3190,6 +3191,9 @@ class HallucinationDetection(BuiltInScorer):
     Args:
         name: The name of the scorer. Defaults to "hallucination_detection".
         model: {{ model }}
+        inference_params: Optional dictionary of inference parameters to pass to the judge
+            model. Defaults to ``{"temperature": 0.0, "seed": 42, "top_p": 0.2}`` for
+            deterministic evaluation.
 
     Example (direct usage):
 
@@ -3215,6 +3219,7 @@ class HallucinationDetection(BuiltInScorer):
 
     name: str = HALLUCINATION_FEEDBACK_NAME
     model: str | None = None
+    inference_params: dict[str, Any] | None = {"temperature": 0.0, "seed": 42, "top_p": 0.2}
     required_columns: set[str] = {"trace"}
     description: str = (
         "Evaluate whether an AI response is faithful to the provided context "
@@ -3238,6 +3243,7 @@ class HallucinationDetection(BuiltInScorer):
                 model=self.model,
                 description=self.description,
                 feedback_value_type=self.feedback_value_type,
+                inference_params=self.inference_params,
             )
         return self._judge
 
@@ -3255,12 +3261,12 @@ class HallucinationDetection(BuiltInScorer):
 
     def __call__(self, *, trace: Trace) -> Feedback:
         context = extract_generation_context(trace)
-        response = extract_response_from_trace(trace)
+        response = extract_llm_response_from_trace(trace)
 
-        if not response:
+        if not response or not response.strip():
             raise MlflowException(
-                "Could not extract response from the trace. The trace must have a root "
-                "span with outputs.",
+                "Could not extract response from the LLM span. The last LLM or CHAT_MODEL "
+                "span must have non-empty outputs.",
                 error_code=INVALID_PARAMETER_VALUE,
             )
 

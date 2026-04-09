@@ -55,6 +55,7 @@ _MESSAGES_KEY = "messages"
 _CHOICES_KEY = "choices"
 _CONTENT_KEY = "content"
 _OUTPUT_KEY = "output"
+_USER_ROLES = {"user", "human"}
 
 
 def extract_request_from_trace(trace: Trace) -> str | None:
@@ -1273,8 +1274,8 @@ def extract_generation_context(trace: Trace) -> str:
     )
     if not llm_spans:
         raise MlflowException(
-            "No LLM or CHAT_MODEL span found in the trace. The HallucinationDetection "
-            "scorer requires the trace to contain at least one LLM generation span.",
+            "No LLM or CHAT_MODEL span found in the trace. The trace must contain at "
+            "least one LLM generation span.",
             error_code=INVALID_PARAMETER_VALUE,
         )
 
@@ -1289,9 +1290,6 @@ def extract_generation_context(trace: Trace) -> str:
             "JSON-serialized list of messages.",
             error_code=INVALID_PARAMETER_VALUE,
         )
-
-    # Map LangChain message "type" values to standard role names
-    _USER_ROLES = {"user", "human"}
 
     context_parts = []
     for msg in messages:
@@ -1317,9 +1315,29 @@ def extract_generation_context(trace: Trace) -> str:
 
     if not context_parts:
         raise MlflowException(
-            "No non-user context messages found in the LLM span. The HallucinationDetection "
-            "scorer requires at least one system, assistant, or tool message with content.",
+            "No non-user context messages found in the LLM span. The span must contain "
+            "at least one system, assistant, or tool message with content.",
             error_code=INVALID_PARAMETER_VALUE,
         )
 
     return "\n\n".join(context_parts)
+
+
+def extract_llm_response_from_trace(trace: Trace) -> str | None:
+    """Extract the response text from the last LLM/CHAT_MODEL span outputs.
+
+    Finds the same span as extract_generation_context so that the context
+    and response are always from the same LLM call.
+
+    Returns:
+        Extracted response text, or None if no LLM span or no outputs.
+    """
+    llm_spans = trace.search_spans(span_type=SpanType.LLM) + trace.search_spans(
+        span_type=SpanType.CHAT_MODEL
+    )
+    if not llm_spans:
+        return None
+    last_span = max(llm_spans, key=lambda s: s.start_time_ns)
+    if last_span.outputs is None:
+        return None
+    return parse_outputs_to_str(last_span.outputs)

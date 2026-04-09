@@ -94,6 +94,8 @@ def test_hallucination_detection(span_type, response):
     [
         ("trace_no_llm_span", "No LLM or CHAT_MODEL span found"),
         ("trace_with_only_user_messages", "No non-user context messages found"),
+        ("trace_with_empty_context_messages", "No non-user context messages found"),
+        ("trace_with_no_llm_outputs", "Could not extract response from the LLM span"),
     ],
 )
 def test_hallucination_detection_errors(fixture_name, error_match, request):
@@ -119,6 +121,34 @@ def trace_with_only_user_messages():
         messages=[{"role": "user", "content": "Hello"}],
         response="Some response.",
     )
+
+
+@pytest.fixture
+def trace_with_empty_context_messages():
+    return _make_trace(
+        span_type=SpanType.LLM,
+        messages=[
+            {"role": "system", "content": ""},
+            {"role": "user", "content": "Hello"},
+        ],
+        response="Some response.",
+    )
+
+
+@pytest.fixture
+def trace_with_no_llm_outputs():
+    @mlflow.trace(name="root", span_type=SpanType.CHAIN)
+    def _predict():
+        return _llm()
+
+    @mlflow.trace(name="llm_call", span_type=SpanType.LLM)
+    def _llm():
+        span = mlflow.get_current_active_span()
+        span.set_inputs({"messages": _make_rag_messages()})
+        return None
+
+    _predict()
+    return mlflow.get_trace(mlflow.get_last_active_trace_id())
 
 
 def test_hallucination_detection_custom_name(rag_trace):
